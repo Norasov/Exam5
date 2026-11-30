@@ -1,6 +1,7 @@
 using API.Extensions;
 using Application.DTOs.Rooms;
 using Application.Interfaces;
+using Domain.Filters;
 using Microsoft.AspNetCore.Mvc;
 
 namespace API.Controllers;
@@ -14,11 +15,8 @@ public class RoomsController(
     private readonly IRoomService _service = service;
     private readonly ILogger<RoomsController> _logger = logger;
     [HttpGet]
-    public async Task<IActionResult> GetRooms()
-    {
-        var rooms = await _service.GetRoomsAsync();
-        return this.ToActionResult(rooms);
-    }
+    public async Task<IActionResult> GetRooms(RoomFilter filter)
+        => Ok(await _service.GetRoomsAsync(filter));
 
     [HttpGet("{id:int}")]
     public async Task<IActionResult> GetRoom(int id)

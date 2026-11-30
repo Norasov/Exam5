@@ -1,6 +1,7 @@
 using API.Extensions;
 using Application.DTOs.Doctors;
 using Application.Interfaces;
+using Domain.Filters;
 using Microsoft.AspNetCore.Mvc;
 
 namespace API.Controllers;
@@ -15,11 +16,8 @@ public class DoctorsController(
     private readonly ILogger<DoctorsController> _logger = logger;
 
     [HttpGet]
-    public async Task<IActionResult> GetDoctors()
-    {
-        var doctors = await _service.GetDoctorsAsync();
-        return this.ToActionResult(doctors);
-    }
+    public async Task<IActionResult> GetDoctors([FromQuery] DoctorFilter filter)
+        => Ok(await _service.GetDoctorsAsync(filter));
 
     [HttpGet("{id:int}")]
     public async Task<IActionResult> GetDoctor(int id)

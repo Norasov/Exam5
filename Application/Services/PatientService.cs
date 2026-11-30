@@ -1,6 +1,9 @@
 using Application.DTOs.Patients;
 using Application.HttpStatusCodes;
 using Application.Interfaces;
+using Application.Mappings;
+using Application.Responses;
+using Domain.Filters;
 using Domain.Interfaces;
 using Domain.Models;
 
@@ -51,23 +54,25 @@ public class PatientService(IPatientRepository repository) : IPatientService
         return ServiceStatusCodes<PatientDTO>.Ok(patientDTO);
     }
 
-    public async Task<ServiceStatusCodes<List<PatientDTO>>> GetPatientsAsync()
+    public async Task<ServiceStatusCodes<PagedResult<PatientDTO>>> GetPatientsAsync(PatientFilter filter)
     {
-        var patients = await _repository.GetPatientsAsync();
-        List<PatientDTO> patientDTOs = [];
-        foreach (var patient in patients)
-        {
-            PatientDTO patientDTO = new()
-            {
-                FullName = patient.FullName,
-                Phone = patient.Phone,
-                BirthDate = patient.BirthDate,
-                IsActive = patient.IsActive
-            };
-            patientDTOs.Add(patientDTO);
-        }
+        if (filter.Page < 1) filter.Page = 1;
+        if (filter.PageSize < 1) filter.PageSize = 10;
+        filter.FullName = string.IsNullOrWhiteSpace(filter.FullName) ? null : filter.FullName.Trim();
+        filter.Phone = string.IsNullOrWhiteSpace(filter.Phone) ? null : filter.Phone.Trim();
 
-        return ServiceStatusCodes<List<PatientDTO>>.Ok(patientDTOs);
+        var result = await _repository.GetPatientsAsync(filter);
+
+        return new ServiceStatusCodes<PagedResult<PatientDTO>>
+        {
+            Data = new PagedResult<PatientDTO>
+            {
+                Data = result.Data.Select(p => p.ToDto()).ToList(),
+                Page = result.Page,
+                PageSize = result.PageSize,
+                TotalCount = result.TotalCount
+            }
+        };
     }
 
     public async Task<ServiceStatusCodes<bool>> PatchPatientAsync(DeactivatePatientDTO patientDTO, int id)

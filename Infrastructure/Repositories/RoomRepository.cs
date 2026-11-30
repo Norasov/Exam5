@@ -1,3 +1,5 @@
+using Application.Responses;
+using Domain.Filters;
 using Domain.Interfaces;
 using Domain.Models;
 using Infrastructure.Data;
@@ -19,9 +21,31 @@ public class RoomRepository(AppDbContext context):IRoomRepository
         return await _context.Rooms.FindAsync(id);
     }
 
-    public async Task<List<Room>> GetRoomsAsync()
+    public async Task<PagedResult<Room>> GetRoomsAsync(RoomFilter filter)
     {
-        return await _context.Rooms.AsNoTracking().ToListAsync();
+        var query = _context.Rooms.AsNoTracking();
+
+        if(!string.IsNullOrWhiteSpace(filter.Name))
+            query = query.Where(r => r.Name.ToLower().Contains(r.Name.ToLower()));
+
+        if(filter.IsActive is not null)
+            query = query.Where(r => r.IsActive == filter.IsActive);
+
+        var totalCount = await query.CountAsync();
+        
+        var items = await query 
+            .OrderBy(r=> r.Id)
+            .Skip((filter.Page -1) * filter.PageSize)
+            .Take(filter.Page)
+            .ToListAsync();
+
+        return new PagedResult<Room>
+        {
+            Data = items,
+            Page = filter.Page,
+            PageSize = filter.PageSize,
+            TotalCount = totalCount
+        };
     }
 
     public async Task<bool> PatchRoomAsync(Room room)

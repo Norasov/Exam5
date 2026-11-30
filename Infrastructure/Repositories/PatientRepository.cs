@@ -1,3 +1,5 @@
+using Application.Responses;
+using Domain.Filters;
 using Domain.Interfaces;
 using Domain.Models;
 using Infrastructure.Data;
@@ -19,9 +21,37 @@ public class PatientRepository(AppDbContext context) : IPatientRepository
         return await _context.Patients.FindAsync(id);
     }
 
-    public async Task<List<Patient>> GetPatientsAsync()
+    public async Task<PagedResult<Patient>> GetPatientsAsync(PatientFilter filter)
     {
-        return await _context.Patients.AsNoTracking().ToListAsync();
+        var query = _context.Patients.AsNoTracking();
+
+        if (!string.IsNullOrWhiteSpace(filter.FullName))
+            query = query.Where(p => p.FullName.ToLower().Contains(filter.FullName.ToLower()));
+
+        if (!string.IsNullOrWhiteSpace(filter.Phone))
+            query = query.Where(p => p.Phone.ToLower().Contains(filter.Phone.ToLower()));
+
+        if(filter.BirthDate is not null)
+            query = query.Where(p => p.BirthDate == filter.BirthDate);
+
+        if(filter.IsActive is not null)
+            query = query.Where(p => p.IsActive == filter.IsActive);
+
+        var totalCount = await query.CountAsync();
+
+        var items = await query
+            .OrderBy(p => p.Id)
+            .Skip((filter.Page -1) * filter.PageSize)
+            .Take(filter.PageSize)
+            .ToListAsync();
+
+        return new PagedResult<Patient>
+        {
+            Data = items,
+            Page = filter.Page,
+            PageSize = filter.PageSize,
+            TotalCount = totalCount
+        };
     }
 
     public async Task<bool> PatchPatientAsync(Patient patient)

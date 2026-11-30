@@ -1,6 +1,9 @@
 using Application.DTOs.Rooms;
 using Application.HttpStatusCodes;
 using Application.Interfaces;
+using Application.Mappings;
+using Application.Responses;
+using Domain.Filters;
 using Domain.Interfaces;
 using Domain.Models;
 
@@ -43,21 +46,24 @@ public class RoomService(IRoomRepository repository) : IRoomService
     }
 
 
-    public async Task<ServiceStatusCodes<List<RoomDTO>>> GetRoomsAsync()
+    public async Task<ServiceStatusCodes<PagedResult<RoomDTO>>> GetRoomsAsync(RoomFilter filter)
     {
-        var rooms = await _repository.GetRoomsAsync();
-        List<RoomDTO> roomDTOs = [];
-        foreach (var room in rooms)
-        {
-            RoomDTO roomDTO = new()
-            {
-                Name = room.Name,
-                IsActive = room.IsActive
-            };
-            roomDTOs.Add(roomDTO);
-        }
+        if(filter.Page < 1) filter.Page = 1;
+        if(filter.PageSize < 1) filter.PageSize = 10;
+        filter.Name = string.IsNullOrWhiteSpace(filter.Name) ? null : filter.Name.Trim();
 
-        return ServiceStatusCodes<List<RoomDTO>>.Ok(roomDTOs);
+        var result = await _repository.GetRoomsAsync(filter);
+
+        return new ServiceStatusCodes<PagedResult<RoomDTO>>
+        {
+            Data = new PagedResult<RoomDTO>
+            {
+                Data = result.Data.Select(r => r.ToDto()).ToList(),
+                Page = result.Page,
+                PageSize = result.PageSize,
+                TotalCount = result.TotalCount
+            }
+        };
     }
 
     public async Task<ServiceStatusCodes<bool>> PatchRoomAsync(DeactivateRoomDTO roomDTO, int id)
