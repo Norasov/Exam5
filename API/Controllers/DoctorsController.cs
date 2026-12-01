@@ -2,10 +2,12 @@ using API.Extensions;
 using Application.DTOs.Doctors;
 using Application.Interfaces;
 using Domain.Filters;
+using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 
 namespace API.Controllers;
 
+[Authorize]
 [ApiController]
 [Route("api/[controller]")]
 public class DoctorsController(

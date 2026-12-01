@@ -2,10 +2,12 @@ using API.Extensions;
 using Application.DTOs.Patients;
 using Application.Interfaces;
 using Domain.Filters;
+using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 
 namespace API.Controllers;
 
+[Authorize]
 [ApiController]
 [Route("api/[controller]")]
 public class PatientsController(
@@ -16,7 +18,7 @@ public class PatientsController(
     private readonly ILogger<PatientsController> _logger = logger;
 
     [HttpGet]
-    public async Task<IActionResult> GetPatients(PatientFilter filter)
+    public async Task<IActionResult> GetPatients([FromQuery] PatientFilter filter)
         => Ok(await _service.GetPatientsAsync(filter));
 
     [HttpGet("{id:int}")]

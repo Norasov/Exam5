@@ -18,27 +18,20 @@ public class AppDbContext : DbContext
     public DbSet<Doctor> Doctors { get; set; }
     public DbSet<Patient> Patients { get; set; }
     public DbSet<Room> Rooms { get; set; }
-
+    public DbSet<User> Users {get;set;}
     public IDbConnection Connection() => new NpgsqlConnection(Database.GetConnectionString());
-
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
-        foreach (var entity in modelBuilder.Model.GetEntityTypes())
-        {
-            entity.SetTableName(entity.GetTableName()!.ToLower());
-            foreach (var property in entity.GetProperties())
-            {
-                property.SetColumnName(property.GetColumnName().ToLower());
-            }
-        }
-
-        modelBuilder.Entity<Patient>().HasIndex(x=>x.Phone).IsUnique();
+        modelBuilder.ApplyConfigurationsFromAssembly(typeof(AppDbContext).Assembly);
 
         modelBuilder.Entity<Doctor>().Property(x => x.IsActive).HasDefaultValue(true);
         modelBuilder.Entity<Patient>().Property(x => x.IsActive).HasDefaultValue(true);
         modelBuilder.Entity<Room>().Property(x => x.IsActive).HasDefaultValue(true);
         modelBuilder.Entity<Patient>().Property(x => x.CreatedAt).HasDefaultValueSql("now()");
 
+        modelBuilder.Entity<User>()
+            .HasIndex(u => u.UserName)
+            .IsUnique();
     }
 }

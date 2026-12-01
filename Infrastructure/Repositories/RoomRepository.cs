@@ -26,7 +26,7 @@ public class RoomRepository(AppDbContext context):IRoomRepository
         var query = _context.Rooms.AsNoTracking();
 
         if(!string.IsNullOrWhiteSpace(filter.Name))
-            query = query.Where(r => r.Name.ToLower().Contains(r.Name.ToLower()));
+            query = query.Where(r => r.Name.ToLower().Contains(filter.Name.ToLower()));
 
         if(filter.IsActive is not null)
             query = query.Where(r => r.IsActive == filter.IsActive);
