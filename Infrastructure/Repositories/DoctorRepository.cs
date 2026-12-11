@@ -1,6 +1,6 @@
 using Application.Responses;
 using Domain.Filters;
-using Domain.Interfaces;
+using Application.Interfaces.Repositories;
 using Domain.Models;
 using Infrastructure.Data;
 using Microsoft.EntityFrameworkCore;

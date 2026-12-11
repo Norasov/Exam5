@@ -1,6 +1,6 @@
 using Application.Responses;
 using Domain.Filters;
-using Domain.Interfaces;
+using Application.Interfaces.Repositories;
 using Domain.Models;
 using Infrastructure.Data;
 using Microsoft.EntityFrameworkCore;
@@ -36,7 +36,7 @@ public class RoomRepository(AppDbContext context):IRoomRepository
         var items = await query 
             .OrderBy(r=> r.Id)
             .Skip((filter.Page -1) * filter.PageSize)
-            .Take(filter.Page)
+            .Take(filter.PageSize)
             .ToListAsync();
 
         return new PagedResult<Room>
