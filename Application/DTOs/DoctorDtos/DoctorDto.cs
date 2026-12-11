@@ -1,6 +1,6 @@
-namespace Application.DTOs.Doctors;
+namespace Application.DTOs.DoctorDtos;
 
-public class DoctorDTO
+public class DoctorDto
 {
     public string FullName { get; set; } = null!;
     public string Specialty { get; set; } = null!;

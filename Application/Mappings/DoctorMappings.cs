@@ -1,11 +1,11 @@
-using Application.DTOs.Doctors;
+using Application.DTOs.DoctorDtos;
 using Domain.Models;
 
 namespace Application.Mappings;
 
 public static class DoctorMappings
 {
-    public static DoctorDTO ToDto(this Doctor d) => new()
+    public static DoctorDto ToDto(this Doctor d) => new()
     {
         FullName = d.FullName,
         Specialty = d.Specialty,

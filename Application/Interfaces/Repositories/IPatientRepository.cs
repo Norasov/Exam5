@@ -2,7 +2,7 @@ using Application.Responses;
 using Domain.Filters;
 using Domain.Models;
 
-namespace Domain.Interfaces;
+namespace Application.Interfaces.Repositories;
 
 public interface IPatientRepository
 {
