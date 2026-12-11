@@ -1,16 +1,14 @@
-using Application.DTOs.Patients;
-using Application.HttpStatusCodes;
+using Application.DTOs.PatientDtos;
 using Application.Responses;
 using Domain.Filters;
-using Domain.Models;
 
-namespace Application.Interfaces;
+namespace Application.Interfaces.Services;
 
 public interface IPatientService
 {
-    Task<ServiceStatusCodes<bool>> AddPatientAsync(PatientDTO patientDTO);
-    Task<ServiceStatusCodes<bool>> UpdatePatientAsync(PatientDTO patientDTO, int id);
-    Task<ServiceStatusCodes<bool>> PatchPatientAsync(DeactivatePatientDTO patientDTO, int id);
-    Task<ServiceStatusCodes<PagedResult<PatientDTO>>> GetPatientsAsync(PatientFilter filter);
-    Task<ServiceStatusCodes<PatientDTO>> GetPatientAsync(int id);
+    Task<GenericResponse<bool>> AddPatientAsync(PatientDto patientDto);
+    Task<GenericResponse<bool>> UpdatePatientAsync(PatientDto patientDto, int id);
+    Task<GenericResponse<bool>> PatchPatientAsync(DeactivatePatientDto deactivatePatientDto, int id);
+    Task<GenericResponse<PagedResult<PatientDto>>> GetPatientsAsync(PatientFilter filter);
+    Task<GenericResponse<PatientDto>> GetPatientAsync(int id);
 }

@@ -1,121 +1,152 @@
-using Application.DTOs.Patients;
-using Application.HttpStatusCodes;
-using Application.Interfaces;
+using Application.DTOs.PatientDtos;
+using Application.Interfaces.Repositories;
+using Application.Interfaces.Services;
 using Application.Mappings;
 using Application.Responses;
 using Domain.Filters;
-using Domain.Interfaces;
 using Domain.Models;
+using Microsoft.Extensions.Caching.Memory;
 
 namespace Application.Services;
 
-public class PatientService(IPatientRepository repository) : IPatientService
+public class PatientService(IPatientRepository repository, IMemoryCache cache) : IPatientService
 {
+    // Списки кэшируются по фильтру. При любой записи увеличиваем версию —
+    // все старые ключи списков сразу перестают использоваться и сами истекут.
+    private const string ListVersionKey = "patients:version";
     private readonly IPatientRepository _repository = repository;
-    public async Task<ServiceStatusCodes<bool>> AddPatientAsync(PatientDTO patientDTO)
+    private readonly IMemoryCache _cache = cache;
+
+    private static string PatientKey(int id) => $"patients:{id}";
+
+    private int ListVersion => _cache.GetOrCreate(ListVersionKey, entry =>
     {
-        if (string.IsNullOrWhiteSpace(patientDTO.FullName))
-            return ServiceStatusCodes<bool>.BadRequest("Вам необходимо написать полное имя пациена.");
+        entry.Priority = CacheItemPriority.NeverRemove;
+        return 0;
+    });
 
-        if (string.IsNullOrWhiteSpace(patientDTO.Phone))
-            return ServiceStatusCodes<bool>.BadRequest("Вам необходимо заполнить номер телефона.");
+    private string ListKey(PatientFilter f) =>
+        $"patients:v{ListVersion}:{f.FullName}:{f.Phone}:{f.BirthDate}:{f.IsActive}:{f.Page}:{f.PageSize}";
 
-        if (await _repository.PhoneExistsAsync(patientDTO.Phone))
-            return ServiceStatusCodes<bool>.Conflict("Пациент c таким номером телефона уже существует.");
+    private void InvalidateCache(int? id = null)
+    {
+        _cache.Set(ListVersionKey, ListVersion + 1,
+            new MemoryCacheEntryOptions { Priority = CacheItemPriority.NeverRemove });
+
+        if (id is not null)
+            _cache.Remove(PatientKey(id.Value));
+    }
+
+    public async Task<GenericResponse<bool>> AddPatientAsync(PatientDto patientDto)
+    {
+        if (string.IsNullOrWhiteSpace(patientDto.FullName))
+            return GenericResponse<bool>.Fail("Вам необходимо написать полное имя пациента.");
+
+        if (string.IsNullOrWhiteSpace(patientDto.Phone))
+            return GenericResponse<bool>.Fail("Вам необходимо заполнить номер телефона.");
+
+        if (await _repository.PhoneExistsAsync(patientDto.Phone.Trim()))
+            return GenericResponse<bool>.Fail("Пациент c таким номером телефона уже существует.", 409);
 
         Patient patient = new()
         {
-            FullName = patientDTO.FullName,
-            Phone = patientDTO.Phone,
-            BirthDate = patientDTO.BirthDate
+            FullName = patientDto.FullName.Trim(),
+            Phone = patientDto.Phone.Trim(),
+            BirthDate = patientDto.BirthDate
         };
+
         var add = await _repository.AddPatientAsync(patient);
-
         if (!add)
-            return ServiceStatusCodes<bool>.BadRequest("Не удалось добавить.");
+            return GenericResponse<bool>.Fail("Не удалось добавить.");
 
-        return ServiceStatusCodes<bool>.Created(add);
+        InvalidateCache();
+
+        return GenericResponse<bool>.Ok(add, "Created", 201);
     }
 
-    public async Task<ServiceStatusCodes<PatientDTO>> GetPatientAsync(int id)
+    public async Task<GenericResponse<PatientDto>> GetPatientAsync(int id)
     {
+        if (_cache.TryGetValue(PatientKey(id), out PatientDto? cached))
+            return GenericResponse<PatientDto>.Ok(cached!);
+
         var patient = await _repository.GetPatientAsync(id);
         if (patient is null)
-            return ServiceStatusCodes<PatientDTO>.NotFound("Нет пациента с таким идентификатором.");
+            return GenericResponse<PatientDto>.Fail("Нет пациента с таким идентификатором.", 404);
 
-        PatientDTO patientDTO = new()
-        {
-            FullName = patient.FullName,
-            Phone = patient.Phone,
-            BirthDate = patient.BirthDate,
-            IsActive = patient.IsActive
-        };
+        var dto = patient.ToDto();
+        _cache.Set(PatientKey(id), dto, TimeSpan.FromMinutes(10));
 
-        return ServiceStatusCodes<PatientDTO>.Ok(patientDTO);
+        return GenericResponse<PatientDto>.Ok(dto);
     }
 
-    public async Task<ServiceStatusCodes<PagedResult<PatientDTO>>> GetPatientsAsync(PatientFilter filter)
+    public async Task<GenericResponse<PagedResult<PatientDto>>> GetPatientsAsync(PatientFilter filter)
     {
         if (filter.Page < 1) filter.Page = 1;
         if (filter.PageSize < 1) filter.PageSize = 10;
         filter.FullName = string.IsNullOrWhiteSpace(filter.FullName) ? null : filter.FullName.Trim();
         filter.Phone = string.IsNullOrWhiteSpace(filter.Phone) ? null : filter.Phone.Trim();
 
+        var key = ListKey(filter);
+        if (_cache.TryGetValue(key, out PagedResult<PatientDto>? cached))
+            return GenericResponse<PagedResult<PatientDto>>.Ok(cached!);
+
         var result = await _repository.GetPatientsAsync(filter);
 
-        return new ServiceStatusCodes<PagedResult<PatientDTO>>
+        var dto = new PagedResult<PatientDto>
         {
-            Data = new PagedResult<PatientDTO>
-            {
-                Data = result.Data.Select(p => p.ToDto()).ToList(),
-                Page = result.Page,
-                PageSize = result.PageSize,
-                TotalCount = result.TotalCount
-            }
+            Data = result.Data.Select(p => p.ToDto()).ToList(),
+            Page = result.Page,
+            PageSize = result.PageSize,
+            TotalCount = result.TotalCount
         };
+
+        _cache.Set(key, dto, TimeSpan.FromMinutes(10));
+
+        return GenericResponse<PagedResult<PatientDto>>.Ok(dto);
     }
 
-    public async Task<ServiceStatusCodes<bool>> PatchPatientAsync(DeactivatePatientDTO patientDTO, int id)
+    public async Task<GenericResponse<bool>> PatchPatientAsync(DeactivatePatientDto deactivatePatientDto, int id)
     {
         var patch = await _repository.GetPatientAsync(id);
         if (patch is null)
-            return ServiceStatusCodes<bool>.NotFound("Нет пациента с таким идентификатором.");
+            return GenericResponse<bool>.Fail("Нет пациента с таким идентификатором.", 404);
 
-        patch.IsActive = patientDTO.IsActive;
+        patch.IsActive = deactivatePatientDto.IsActive;
 
         var updated = await _repository.PatchPatientAsync(patch);
         if (!updated)
-            return ServiceStatusCodes<bool>.BadRequest("Не удалось обновить.");
+            return GenericResponse<bool>.Fail("Не удалось обновить.");
 
-        return ServiceStatusCodes<bool>.Ok(updated);
+        InvalidateCache(id);
+
+        return GenericResponse<bool>.Ok(updated);
     }
 
-    public async Task<ServiceStatusCodes<bool>> UpdatePatientAsync(PatientDTO patientDTO, int id)
+    public async Task<GenericResponse<bool>> UpdatePatientAsync(PatientDto patientDto, int id)
     {
         var update = await _repository.GetPatientAsync(id);
-
         if (update is null)
-            return ServiceStatusCodes<bool>.NotFound("Нет пациента с таким идентификатором.");
+            return GenericResponse<bool>.Fail("Нет пациента с таким идентификатором.", 404);
 
+        if (string.IsNullOrWhiteSpace(patientDto.FullName))
+            return GenericResponse<bool>.Fail("Вам необходимо написать полное имя пациента.");
 
-        if (string.IsNullOrWhiteSpace(patientDTO.FullName))
-            return ServiceStatusCodes<bool>.BadRequest("Вам необходимо написать полное имя пациента.");
+        if (string.IsNullOrWhiteSpace(patientDto.Phone))
+            return GenericResponse<bool>.Fail("Вам необходимо заполнить номер телефона.");
 
-        if (string.IsNullOrWhiteSpace(patientDTO.Phone))
-            return ServiceStatusCodes<bool>.BadRequest("Вам необходимо заполнить номер телефона.");
+        if (await _repository.PhoneExistsAsync(patientDto.Phone.Trim(), id))
+            return GenericResponse<bool>.Fail("Пациент c таким номером телефона уже существует.", 409);
 
-        if (await _repository.PhoneExistsAsync(patientDTO.Phone, id))
-            return ServiceStatusCodes<bool>.Conflict("Пациент c таким номером телефона уже существует.");
-
-        update.FullName = patientDTO.FullName;
-        update.Phone = patientDTO.Phone;
-        update.BirthDate = patientDTO.BirthDate;
+        update.FullName = patientDto.FullName.Trim();
+        update.Phone = patientDto.Phone.Trim();
+        update.BirthDate = patientDto.BirthDate;
 
         var updated = await _repository.UpdatePatientAsync(update);
-
         if (!updated)
-            return ServiceStatusCodes<bool>.BadRequest("Не удалось обновить.");
+            return GenericResponse<bool>.Fail("Не удалось обновить.");
 
-        return ServiceStatusCodes<bool>.Ok(updated);
+        InvalidateCache(id);
+
+        return GenericResponse<bool>.Ok(updated);
     }
 }

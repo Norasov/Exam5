@@ -1,105 +1,135 @@
-using Application.DTOs.Rooms;
-using Application.HttpStatusCodes;
-using Application.Interfaces;
+using Application.DTOs.RoomDtos;
+using Application.Interfaces.Repositories;
+using Application.Interfaces.Services;
 using Application.Mappings;
 using Application.Responses;
 using Domain.Filters;
-using Domain.Interfaces;
 using Domain.Models;
+using Microsoft.Extensions.Caching.Memory;
 
 namespace Application.Services;
 
-public class RoomService(IRoomRepository repository) : IRoomService
+public class RoomService(IRoomRepository repository, IMemoryCache cache) : IRoomService
 {
+    // Списки кэшируются по фильтру. При любой записи увеличиваем версию —
+    // все старые ключи списков сразу перестают использоваться и сами истекут.
+    private const string ListVersionKey = "rooms:version";
     private readonly IRoomRepository _repository = repository;
-    public async Task<ServiceStatusCodes<bool>> AddRoomAsync(RoomDTO roomDTO)
+    private readonly IMemoryCache _cache = cache;
+
+    private static string RoomKey(int id) => $"rooms:{id}";
+
+    private int ListVersion => _cache.GetOrCreate(ListVersionKey, entry =>
     {
-        if (string.IsNullOrWhiteSpace(roomDTO.Name))
-            return ServiceStatusCodes<bool>.BadRequest("Необходимо заполнить название палаты.");
+        entry.Priority = CacheItemPriority.NeverRemove;
+        return 0;
+    });
+
+    private string ListKey(RoomFilter f) =>
+        $"rooms:v{ListVersion}:{f.Name}:{f.IsActive}:{f.Page}:{f.PageSize}";
+
+    private void InvalidateCache(int? id = null)
+    {
+        _cache.Set(ListVersionKey, ListVersion + 1,
+            new MemoryCacheEntryOptions { Priority = CacheItemPriority.NeverRemove });
+
+        if (id is not null)
+            _cache.Remove(RoomKey(id.Value));
+    }
+
+    public async Task<GenericResponse<bool>> AddRoomAsync(RoomDto roomDto)
+    {
+        if (string.IsNullOrWhiteSpace(roomDto.Name))
+            return GenericResponse<bool>.Fail("Необходимо заполнить название палаты.");
 
         Room room = new()
         {
-            Name = roomDTO.Name
+            Name = roomDto.Name.Trim()
         };
 
         var add = await _repository.AddRoomAsync(room);
-
         if (!add)
-            return ServiceStatusCodes<bool>.BadRequest("Не удалосӣ добавить.");
+            return GenericResponse<bool>.Fail("Не удалось добавить.");
 
-        return ServiceStatusCodes<bool>.Created(add);
+        InvalidateCache();
+
+        return GenericResponse<bool>.Ok(add, "Created", 201);
     }
 
-    public async Task<ServiceStatusCodes<RoomDTO>> GetRoomAsync(int id)
+    public async Task<GenericResponse<RoomDto>> GetRoomAsync(int id)
     {
+        if (_cache.TryGetValue(RoomKey(id), out RoomDto? cached))
+            return GenericResponse<RoomDto>.Ok(cached!);
+
         var room = await _repository.GetRoomAsync(id);
         if (room is null)
-            return ServiceStatusCodes<RoomDTO>.NotFound("Нет палаты с таким идентификатором.");
+            return GenericResponse<RoomDto>.Fail("Нет палаты с таким идентификатором.", 404);
 
-        RoomDTO roomDTO = new()
-        {
-            Name = room.Name,
-            IsActive = room.IsActive
-        };
+        var dto = room.ToDto();
+        _cache.Set(RoomKey(id), dto, TimeSpan.FromMinutes(10));
 
-        return ServiceStatusCodes<RoomDTO>.Ok(roomDTO);
+        return GenericResponse<RoomDto>.Ok(dto);
     }
 
-
-    public async Task<ServiceStatusCodes<PagedResult<RoomDTO>>> GetRoomsAsync(RoomFilter filter)
+    public async Task<GenericResponse<PagedResult<RoomDto>>> GetRoomsAsync(RoomFilter filter)
     {
-        if(filter.Page < 1) filter.Page = 1;
-        if(filter.PageSize < 1) filter.PageSize = 10;
+        if (filter.Page < 1) filter.Page = 1;
+        if (filter.PageSize < 1) filter.PageSize = 10;
         filter.Name = string.IsNullOrWhiteSpace(filter.Name) ? null : filter.Name.Trim();
+
+        var key = ListKey(filter);
+        if (_cache.TryGetValue(key, out PagedResult<RoomDto>? cached))
+            return GenericResponse<PagedResult<RoomDto>>.Ok(cached!);
 
         var result = await _repository.GetRoomsAsync(filter);
 
-        return new ServiceStatusCodes<PagedResult<RoomDTO>>
+        var dto = new PagedResult<RoomDto>
         {
-            Data = new PagedResult<RoomDTO>
-            {
-                Data = result.Data.Select(r => r.ToDto()).ToList(),
-                Page = result.Page,
-                PageSize = result.PageSize,
-                TotalCount = result.TotalCount
-            }
+            Data = result.Data.Select(r => r.ToDto()).ToList(),
+            Page = result.Page,
+            PageSize = result.PageSize,
+            TotalCount = result.TotalCount
         };
+
+        _cache.Set(key, dto, TimeSpan.FromMinutes(10));
+
+        return GenericResponse<PagedResult<RoomDto>>.Ok(dto);
     }
 
-    public async Task<ServiceStatusCodes<bool>> PatchRoomAsync(DeactivateRoomDTO roomDTO, int id)
+    public async Task<GenericResponse<bool>> PatchRoomAsync(DeactivateRoomDto deactivateRoomDto, int id)
     {
         var patch = await _repository.GetRoomAsync(id);
-
         if (patch is null)
-            return ServiceStatusCodes<bool>.NotFound("Не палаты с таким идентификатором.");
+            return GenericResponse<bool>.Fail("Нет палаты с таким идентификатором.", 404);
 
-        patch.IsActive = roomDTO.IsActive;
+        patch.IsActive = deactivateRoomDto.IsActive;
 
         var updated = await _repository.PatchRoomAsync(patch);
-
         if (!updated)
-            return ServiceStatusCodes<bool>.BadRequest("Не удалось обновить.");
+            return GenericResponse<bool>.Fail("Не удалось обновить.");
 
-        return ServiceStatusCodes<bool>.Ok(true);
+        InvalidateCache(id);
+
+        return GenericResponse<bool>.Ok(updated);
     }
 
-    public async Task<ServiceStatusCodes<bool>> UpdateRoomAsync(RoomDTO roomDTO, int id)
+    public async Task<GenericResponse<bool>> UpdateRoomAsync(RoomDto roomDto, int id)
     {
         var update = await _repository.GetRoomAsync(id);
-
         if (update is null)
-            return ServiceStatusCodes<bool>.NotFound("Нет палаты с таким идентификатором.");
+            return GenericResponse<bool>.Fail("Нет палаты с таким идентификатором.", 404);
 
-        if(string.IsNullOrWhiteSpace(roomDTO.Name))
-            return ServiceStatusCodes<bool>.BadRequest("Необходимо заполнить название палаты.");
+        if (string.IsNullOrWhiteSpace(roomDto.Name))
+            return GenericResponse<bool>.Fail("Необходимо заполнить название палаты.");
 
-        update.Name = roomDTO.Name;
+        update.Name = roomDto.Name.Trim();
 
         var updated = await _repository.UpdateRoomAsync(update);
-
         if (!updated)
-            return ServiceStatusCodes<bool>.BadRequest("Нет удалось обновить.");
+            return GenericResponse<bool>.Fail("Не удалось обновить.");
 
-        return ServiceStatusCodes<bool>.Ok(true);
+        InvalidateCache(id);
+
+        return GenericResponse<bool>.Ok(updated);
     }
 }
