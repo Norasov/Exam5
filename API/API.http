@@ -1,6 +1,66 @@
 @API_HostAddress = http://localhost:5077
+@token = PASTE_TOKEN_HERE
 
-GET {{API_HostAddress}}/weatherforecast/
-Accept: application/json
+### Регистрация (приветственное письмо уходит в фоне)
+POST {{API_HostAddress}}/api/v1/auth/register
+Content-Type: application/json
 
-###
+{
+  "fullName": "Ali Valiev",
+  "userName": "ali",
+  "email": "someone@gmail.com",
+  "password": "Secret123"
+}
+
+### Вход v1 — в ответе token
+POST {{API_HostAddress}}/api/v1/auth/login
+Content-Type: application/json
+
+{
+  "userName": "admin",
+  "password": "Admin123"
+}
+
+### Вход v2 — в ответе accessToken
+POST {{API_HostAddress}}/api/v2/auth/login
+Content-Type: application/json
+
+{
+  "userName": "admin",
+  "password": "Admin123"
+}
+
+### Врачи v1 (hireDat) — второй запрос из IMemoryCache
+GET {{API_HostAddress}}/api/v1/doctors?page=1&pageSize=10
+Authorization: Bearer {{token}}
+
+### Врачи v2 (hireDate)
+GET {{API_HostAddress}}/api/v2/doctors?page=1&pageSize=10
+Authorization: Bearer {{token}}
+
+### Добавить врача v2 (Admin или Manager)
+POST {{API_HostAddress}}/api/v2/doctors
+Authorization: Bearer {{token}}
+Content-Type: application/json
+
+{
+  "fullName": "Karimov Aziz",
+  "specialty": "Кардиолог",
+  "hireDate": "2024-09-01"
+}
+
+### Пациенты v2 (name вместо fullName)
+GET {{API_HostAddress}}/api/v2/patients
+Authorization: Bearer {{token}}
+
+### Палаты v2 (title вместо name)
+GET {{API_HostAddress}}/api/v2/rooms
+Authorization: Bearer {{token}}
+
+### Забыли пароль
+POST {{API_HostAddress}}/api/v1/auth/forgot-password
+Content-Type: application/json
+
+{
+  "email": "someone@gmail.com"
+}
