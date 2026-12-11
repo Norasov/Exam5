@@ -1,0 +1,14 @@
+using System.ComponentModel.DataAnnotations;
+
+namespace Infrastructure.Options;
+
+public class SmtpOptions
+{
+    public const string SectionName = "Smtp";
+    [Required] public string Host {get;set;}=null!;
+    [Range(1, 65535)] public int Port {get;set;}
+    [Required] public string Username {get;set;}=null!;
+    [Required] public string Password {get;set;}=null!;
+    [Required, EmailAddress] public string FromEmail {get;set;}=null!;
+    [Required] public string FromName {get;set;}=null!;
+}
